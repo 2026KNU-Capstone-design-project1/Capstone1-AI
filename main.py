@@ -80,7 +80,7 @@ def assess(payload: AssessmentRequest):
     assessments = []
 
     for detection in payload.detections:
-        
+
         rule_result = None
         risk_result = None
 
@@ -135,6 +135,57 @@ def assess(payload: AssessmentRequest):
                 rule_result = pipeline_result["rule_result"]
                 risk_result = pipeline_result["risk_assessment"]
 
+        if risk_result is None:
+            print(
+                "[위험도 평가 미실행]",
+                {
+                    "hazard": detection.hazard,
+                    "hazard_type": detection.hazard_type,
+                    "has_rule_features": detection.rule_features is not None,
+                    "has_risk_evidence": detection.risk_evidence is not None,
+                    "evidence_sufficient": (
+                        detection.risk_evidence.get("evidence_sufficient")
+                        if detection.risk_evidence is not None
+                        else None
+                    ),
+                },
+                flush=True,
+            )
+        else:
+            print(
+                "[위험도 평가 결과]",
+                {
+                    "hazard": detection.hazard,
+                    "violation_status": rule_result.get("violation_status"),
+                    "likelihood": risk_result.get("likelihood"),
+                    "severity": risk_result.get("severity"),
+                    "risk_level": risk_result.get("risk_level"),
+                    "review_reason": risk_result.get("review_reason"),
+                },
+                flush=True,
+            )
+        print(
+            "[위험도 평가 진단]",
+            {
+                "hazard": detection.hazard,
+                "hazard_type": detection.hazard_type,
+                "rule_features": detection.rule_features,
+                "risk_evidence": detection.risk_evidence,
+                "violation_status": (
+                    rule_result.get("violation_status")
+                    if rule_result else None
+                ),
+                "risk_level": (
+                    risk_result.get("risk_level")
+                    if risk_result else None
+                ),
+                "review_reason": (
+                    risk_result.get("review_reason")
+                    if risk_result else None
+                ),
+            },
+            flush=True,
+        )
 
         query = " ".join([
             detection.hazard,
@@ -304,9 +355,52 @@ def assess(payload: AssessmentRequest):
             report["법적사항"] = "관련 법령(현장 적용·위반 여부 별도 확인): " + "; ".join(
                 str(r["legal_basis"]) for r in verified_code_basis
             )
+        elif law_candidates:
+            candidates = []
+            seen = set()
+
+            for law in law_candidates:
+                name = (law.get("law_name") or "").strip()
+                article = (law.get("article_number") or "").strip()
+                title = (law.get("article_title") or "").strip()
+                excerpt = (law.get("article_excerpt") or "").strip()
+
+                if not name or not article:
+                    continue
+
+                normalized_name = name.replace(" ", "")
+                key = (normalized_name, article)
+
+                if key in seen:
+                    continue
+                seen.add(key)
+
+                heading = f"{normalized_name} {article}"
+
+                if title:
+                    heading += f"({title})"
+
+                if excerpt:
+                    # 검색된 조문 내용만 표시하고 임의 생성하지 않음
+                    candidates.append(
+                        f"{heading}: {excerpt[:300]}"
+                    )
+                else:
+                    candidates.append(
+                        f"{heading}: 조문 내용 확인 필요"
+                    )
+
+            if candidates:
+                report["법적사항"] = (
+                    "관련 법령: "
+                    + " / ".join(candidates)
+                    + " (현장 적용 여부 검토 필요)"
+                )
+            else:
+                report["법적사항"] = "관련 법령 추가 확인 필요"
+
         else:
             report["법적사항"] = "관련 법령 추가 확인 필요"
-
         matched_knowledge = [
             result
             for result in search_results
@@ -404,7 +498,7 @@ def assess(payload: AssessmentRequest):
                 )
 
         item = RiskAssessmentItem(
-            risk_id=None, 
+            risk_id=None,
             hazard=detection.hazard,
             hazard_type=detection.hazard_type,
             location=detection.location,
@@ -451,7 +545,7 @@ def create_summary_report(payload: SummaryReportRequest):
     aggregated = aggregate_assessments(
         [item.model_dump() for item in payload.assessments]
     )
-    
+
     return {
         "report_id": payload.report_id,
         "site_info": payload.site_info,
