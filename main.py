@@ -29,6 +29,11 @@ DEMO_RISK_DEFAULTS = {
 }
 
 ESTIMATED_RISK_POLICIES = {
+    "N-06": {
+        "likelihood": 2,
+        "severity": 3,
+        "level": "HIGH",
+    },
     "N-20": {
         "likelihood": 2,
         "severity": 3,
@@ -598,7 +603,7 @@ def assess(payload: AssessmentRequest):
         display_info = get_display_risk_level(
             detection.hazard_type,
             risk_result,
-            additional_risk_result,
+            additional_risk_result=additional_risk_result,
         )
         item = RiskAssessmentItem(
             risk_id=None,

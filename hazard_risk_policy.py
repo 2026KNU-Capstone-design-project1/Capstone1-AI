@@ -3,6 +3,10 @@ from typing import Any
 # 실제 위험도 평가와 구분되는 검토 우선순위 정책.
 # HIGH / MEDIUM / LOW는 향후 팀에서 평가 기준을 확정한 뒤 설정한다.
 HAZARD_POLICIES = {
+    "N-06": {
+        "hazard": "단부 수직방지망 설치 불량",
+        "consequence": "추락 또는 낙하물에 의한 중대재해",
+    },
     "N-20": {
         "hazard": "이동식 크레인 작업 시 철제 인양박스 미사용",
         "consequence": "인양물 낙하 및 충돌",
