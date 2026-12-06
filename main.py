@@ -9,11 +9,50 @@ from rag_test import (
     generate_assessment,
 )
 from risk_pipeline import evaluate_hazard_risk
+from hazard_risk_policy import evaluate_additional_hazard
 from report_aggregator import aggregate_assessments
 from full_report_builder import build_full_report
 from summary_narrative import build_verified_narrative
 from schemas import RiskAssessmentItem
 from evidence_context import build_observation_summary
+
+RISK_LEVEL_MAP = {
+    "상": "HIGH",
+    "중": "MEDIUM",
+    "하": "LOW",
+}
+
+DEMO_RISK_DEFAULTS = {
+    "guardrail": "HIGH",
+    "opening": "HIGH",
+    "work_platform": "MEDIUM",
+}
+
+def get_display_risk_level(hazard_type, risk_result):
+    if isinstance(risk_result, dict):
+        level = risk_result.get("risk_level")
+
+        if level in RISK_LEVEL_MAP:
+            return {
+                "display_risk_level": RISK_LEVEL_MAP[level],
+                "risk_level_source": "assessed",
+                "display_status": "평가 완료",
+            }
+
+    estimated_level = DEMO_RISK_DEFAULTS.get(hazard_type)
+
+    if estimated_level:
+        return {
+            "display_risk_level": estimated_level,
+            "risk_level_source": "estimated",
+            "display_status": "추정 위험도 · 검토 필요",
+        }
+
+    return {
+        "display_risk_level": None,
+        "risk_level_source": "undetermined",
+        "display_status": "추가 분석 필요",
+    }
 
 app = FastAPI(
     title="Construction Risk Assessment AI",
@@ -83,6 +122,7 @@ def assess(payload: AssessmentRequest):
 
         rule_result = None
         risk_result = None
+        additional_risk_result = None
 
         if (
             detection.hazard_type is not None
@@ -134,6 +174,12 @@ def assess(payload: AssessmentRequest):
 
                 rule_result = pipeline_result["rule_result"]
                 risk_result = pipeline_result["risk_assessment"]
+
+        if risk_result is None and detection.evidence_context:
+            additional_risk_result = evaluate_additional_hazard(
+                hazard=detection.hazard,
+                evidence_context=detection.evidence_context,
+            )
 
         if risk_result is None:
             print(
@@ -231,6 +277,10 @@ def assess(payload: AssessmentRequest):
             )
 
         if not search_results:
+            display_info = get_display_risk_level(
+                detection.hazard_type,
+                risk_result,
+            )
             item = RiskAssessmentItem(
                 risk_id=None,
                 hazard=detection.hazard,
@@ -259,7 +309,10 @@ def assess(payload: AssessmentRequest):
                     if risk_result is not None
                     else "미확정"
                 ),
-                rule_result=rule_result,
+                display_risk_level=display_info["display_risk_level"],
+                risk_level_source=display_info["risk_level_source"],
+                display_status=display_info["display_status"],
+                additional_risk_assessment=additional_risk_result,                rule_result=rule_result,
                 risk_assessment=risk_result,
                 report=None,
                 action_status=None,
@@ -496,7 +549,10 @@ def assess(payload: AssessmentRequest):
                     "영상 탐지 결과의 정확성, 실제 작업 상태, "
                     "위험요소별 안전조치 이행 여부"
                 )
-
+        display_info = get_display_risk_level(
+            detection.hazard_type,
+            risk_result,
+        )
         item = RiskAssessmentItem(
             risk_id=None,
             hazard=detection.hazard,
@@ -525,6 +581,10 @@ def assess(payload: AssessmentRequest):
                 if risk_result is not None
                 else "미확정"
             ),
+            display_risk_level=display_info["display_risk_level"],
+            risk_level_source=display_info["risk_level_source"],
+            display_status=display_info["display_status"],
+            additional_risk_assessment=additional_risk_result,
             rule_result=rule_result,
             risk_assessment=risk_result,
             report=report,
