@@ -589,7 +589,7 @@ def assess(payload: AssessmentRequest):
             rule_result=rule_result,
             risk_assessment=risk_result,
             report=report,
-            action_status=Ngit diff -- main.pyone,  # BE에서 관리
+            action_status=None,  # BE에서 관리
             first_detected_at=None,  # BE에서 관리
         )
 
