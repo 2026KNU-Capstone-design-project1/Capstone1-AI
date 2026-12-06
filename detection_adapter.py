@@ -2,6 +2,7 @@ from typing import Any
 from evidence_fusion import fuse_evidence
 from recall_priority import select_recall_priority_candidates
 from evidence_context import build_evidence_context
+from risk_rule_mapping import build_rule_inputs
 
 def adapt_video_results(payload: dict[str, Any]) -> list[dict]:
     """영상 AI 결과를 프레임 단위로 정리한다.
@@ -81,7 +82,10 @@ def build_assessment_requests(payload: dict) -> list[dict]:
             )
 
             context = build_evidence_context(frame, item)
-
+            hazard_type, rule_features, risk_evidence = build_rule_inputs(
+                item,
+                frame,
+            )
             detections.append({
                 "hazard": item["hazard"],
                 "location": detection.get("location"),
@@ -90,9 +94,9 @@ def build_assessment_requests(payload: dict) -> list[dict]:
                 # 규칙 후보의 0.0 은 '신뢰도 0' 이 아니라 'YOLO confidence 미제공' 의미
                 # (출처는 evidence_context.risk_alert_source 로 구분)
                 "confidence": detection.get("confidence", 0.0),
-                "hazard_type": None,
-                "rule_features": None,
-                "risk_evidence": None,
+                "hazard_type": hazard_type,
+                "rule_features": rule_features,
+                "risk_evidence": risk_evidence,
                 "evidence_context": context,
             })
 
