@@ -1,7 +1,6 @@
 from typing import Any
+from detector import HAZARDS
 
-# 실제 위험도 평가와 구분되는 검토 우선순위 정책.
-# HIGH / MEDIUM / LOW는 향후 팀에서 평가 기준을 확정한 뒤 설정한다.
 HAZARD_POLICIES = {
     "N-06": {
         "hazard": "단부 수직방지망 설치 불량",
@@ -21,6 +20,15 @@ HAZARD_POLICIES = {
     },
 }
 
+for code, value in HAZARDS.items():
+    HAZARD_POLICIES.setdefault(
+        code,
+        {
+            "hazard": value[0],
+            "consequence": "위험유형별 추가 검토 필요",
+        },
+    )
+
 def evaluate_additional_hazard(
     hazard: str,
     evidence_context: dict[str, Any] | None,
@@ -38,10 +46,17 @@ def evaluate_additional_hazard(
         if isinstance(item, dict) and item.get("code")
     }
 
+    yolo_detection = context.get("yolo_detection")
+
     matched_codes = sorted(
         code for code in codes if code in HAZARD_POLICIES
     )
 
+    if not matched_codes and yolo_detection:
+        for code, policy in HAZARD_POLICIES.items():
+            if policy["hazard"] == hazard:
+                matched_codes = [code]
+                break
     confirmed_findings = [
         item for item in findings
         if isinstance(item, dict)
@@ -49,7 +64,6 @@ def evaluate_additional_hazard(
         and item.get("hazard") == hazard
     ]
 
-    yolo_detection = context.get("yolo_detection")
     detected_by_yolo = bool(yolo_detection)
     evidence_status = context.get("evidence_status")
 

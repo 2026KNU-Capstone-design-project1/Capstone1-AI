@@ -15,6 +15,9 @@ from full_report_builder import build_full_report
 from summary_narrative import build_verified_narrative
 from schemas import RiskAssessmentItem
 from evidence_context import build_observation_summary
+from estimated_risk_policy import (
+    ESTIMATED_RISK_POLICIES,
+)
 
 RISK_LEVEL_MAP = {
     "상": "HIGH",
@@ -26,29 +29,6 @@ DEMO_RISK_DEFAULTS = {
     "guardrail": "HIGH",
     "opening": "HIGH",
     "work_platform": "MEDIUM",
-}
-
-ESTIMATED_RISK_POLICIES = {
-    "N-06": {
-        "likelihood": 2,
-        "severity": 3,
-        "level": "HIGH",
-    },
-    "N-20": {
-        "likelihood": 2,
-        "severity": 3,
-        "level": "HIGH",
-    },
-    "N-33": {
-        "likelihood": 2,
-        "severity": 2,
-        "level": "MEDIUM",
-    },
-    "N-50": {
-        "likelihood": 2,
-        "severity": 3,
-        "level": "HIGH",
-    },
 }
 
 def get_display_risk_level(
@@ -70,6 +50,7 @@ def get_display_risk_level(
     # 2. 위험코드 기반 추정등급
     if isinstance(additional_risk_result, dict):
         codes = additional_risk_result.get("rule_codes") or []
+
         yolo_detected = additional_risk_result.get(
             "yolo_detected", False
         )
