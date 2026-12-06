@@ -312,7 +312,8 @@ def assess(payload: AssessmentRequest):
                 display_risk_level=display_info["display_risk_level"],
                 risk_level_source=display_info["risk_level_source"],
                 display_status=display_info["display_status"],
-                additional_risk_assessment=additional_risk_result,                rule_result=rule_result,
+                additional_risk_assessment=additional_risk_result,
+                rule_result=rule_result,
                 risk_assessment=risk_result,
                 report=None,
                 action_status=None,
@@ -588,7 +589,7 @@ def assess(payload: AssessmentRequest):
             rule_result=rule_result,
             risk_assessment=risk_result,
             report=report,
-            action_status=None,  # BE에서 관리
+            action_status=Ngit diff -- main.pyone,  # BE에서 관리
             first_detected_at=None,  # BE에서 관리
         )
 
