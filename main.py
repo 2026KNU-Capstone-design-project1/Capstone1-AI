@@ -28,7 +28,30 @@ DEMO_RISK_DEFAULTS = {
     "work_platform": "MEDIUM",
 }
 
-def get_display_risk_level(hazard_type, risk_result):
+ESTIMATED_RISK_POLICIES = {
+    "N-20": {
+        "likelihood": 2,
+        "severity": 3,
+        "level": "HIGH",
+    },
+    "N-33": {
+        "likelihood": 2,
+        "severity": 2,
+        "level": "MEDIUM",
+    },
+    "N-50": {
+        "likelihood": 2,
+        "severity": 3,
+        "level": "HIGH",
+    },
+}
+
+def get_display_risk_level(
+    hazard_type,
+    risk_result,
+    additional_risk_result=None,
+):
+    # 1. 실제 L×S 평가가 완료된 경우 최우선
     if isinstance(risk_result, dict):
         level = risk_result.get("risk_level")
 
@@ -38,6 +61,27 @@ def get_display_risk_level(hazard_type, risk_result):
                 "risk_level_source": "assessed",
                 "display_status": "평가 완료",
             }
+
+    # 2. 위험코드 기반 추정등급
+    if isinstance(additional_risk_result, dict):
+        codes = additional_risk_result.get("rule_codes") or []
+        yolo_detected = additional_risk_result.get(
+            "yolo_detected", False
+        )
+        spatial_detected = additional_risk_result.get(
+            "spatial_hazard_detected", False
+        )
+
+        if yolo_detected or spatial_detected:
+            for code in codes:
+                policy = ESTIMATED_RISK_POLICIES.get(code)
+
+                if policy:
+                    return {
+                        "display_risk_level": policy["level"],
+                        "risk_level_source": "estimated",
+                        "display_status": "추정 위험도 · 검토 필요",
+                    }
 
     estimated_level = DEMO_RISK_DEFAULTS.get(hazard_type)
 
@@ -280,6 +324,7 @@ def assess(payload: AssessmentRequest):
             display_info = get_display_risk_level(
                 detection.hazard_type,
                 risk_result,
+                additional_risk_result,
             )
             item = RiskAssessmentItem(
                 risk_id=None,
@@ -553,6 +598,7 @@ def assess(payload: AssessmentRequest):
         display_info = get_display_risk_level(
             detection.hazard_type,
             risk_result,
+            additional_risk_result,
         )
         item = RiskAssessmentItem(
             risk_id=None,
