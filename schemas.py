@@ -33,8 +33,13 @@ class RiskAssessmentItem(BaseModel):
         "중",
         "하",
         "미확정",
+        "평가 제외",
     ] = "미확정"
 
+    display_risk_level: str | None = None
+    risk_level_source: str | None = None
+    display_status: str | None = None
+    additional_risk_assessment: dict[str, Any] | None = None
     rule_result: dict[str, Any] | None = None
     risk_assessment: dict[str, Any] | None = None
     report: dict[str, Any] | None = None

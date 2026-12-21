@@ -9,11 +9,80 @@ from rag_test import (
     generate_assessment,
 )
 from risk_pipeline import evaluate_hazard_risk
+from hazard_risk_policy import evaluate_additional_hazard
 from report_aggregator import aggregate_assessments
 from full_report_builder import build_full_report
 from summary_narrative import build_verified_narrative
 from schemas import RiskAssessmentItem
 from evidence_context import build_observation_summary
+from estimated_risk_policy import (
+    ESTIMATED_RISK_POLICIES,
+)
+from risk_assessment_adapter import process_be_payload
+
+RISK_LEVEL_MAP = {
+    "상": "HIGH",
+    "중": "MEDIUM",
+    "하": "LOW",
+}
+
+DEMO_RISK_DEFAULTS = {
+    "guardrail": "HIGH",
+    "opening": "HIGH",
+    "work_platform": "MEDIUM",
+}
+
+def get_display_risk_level(
+    hazard_type,
+    risk_result,
+    additional_risk_result=None,
+):
+
+    if isinstance(risk_result, dict):
+        level = risk_result.get("risk_level")
+
+        if level in RISK_LEVEL_MAP:
+            return {
+                "display_risk_level": RISK_LEVEL_MAP[level],
+                "risk_level_source": "assessed",
+                "display_status": "평가 완료",
+            }
+
+    if isinstance(additional_risk_result, dict):
+        codes = additional_risk_result.get("rule_codes") or []
+
+        yolo_detected = additional_risk_result.get(
+            "yolo_detected", False
+        )
+        spatial_detected = additional_risk_result.get(
+            "spatial_hazard_detected", False
+        )
+
+        if yolo_detected or spatial_detected:
+            for code in codes:
+                policy = ESTIMATED_RISK_POLICIES.get(code)
+
+                if policy:
+                    return {
+                        "display_risk_level": policy["level"],
+                        "risk_level_source": "estimated",
+                        "display_status": "추정 위험도 · 검토 필요",
+                    }
+
+    estimated_level = DEMO_RISK_DEFAULTS.get(hazard_type)
+
+    if estimated_level:
+        return {
+            "display_risk_level": estimated_level,
+            "risk_level_source": "estimated",
+            "display_status": "추정 위험도 · 검토 필요",
+        }
+
+    return {
+        "display_risk_level": None,
+        "risk_level_source": "undetermined",
+        "display_status": "추가 분석 필요",
+    }
 
 app = FastAPI(
     title="Construction Risk Assessment AI",
@@ -51,6 +120,7 @@ class AssessmentRequest(BaseModel):
     work_info: dict | None = None
     source: SourceInfo
     detections: list[Detection]
+    relations: dict | None = None
 
 class SummaryReportRequest(BaseModel):
     report_id: str
@@ -73,16 +143,57 @@ def health():
 
 @app.post("/assess")
 def assess(payload: AssessmentRequest):
-    print(
-        f"[/assess] 입력 위험 후보 수: {len(payload.detections)}",
-        flush=True
-    )
+
+    be_data = payload.model_dump()
+
+    adapter_result = process_be_payload(be_data)
+
+    evidence_contexts = adapter_result["evidence_contexts"]
+    risk_assessments = adapter_result["assessments"]
+
     assessments = []
 
-    for detection in payload.detections:
+    for detection_index, detection in enumerate(payload.detections):
 
+        context = next(
+            (
+                ctx for ctx in evidence_contexts
+                if ctx.get("origin") == "detection"
+                and ctx.get("detection_index") == detection_index
+            ),
+            None,
+        )
+
+        adapter_assessment = next(
+            (
+                item for item in risk_assessments
+                if item.get("origin") == "detection"
+                and item.get("detection_index") == detection_index
+            ),
+            None,
+        )
+
+        if context is not None:
+            detection.evidence_context = {
+                **context,
+                "yolo_detection": {
+                    "hazard": detection.hazard,
+                    "bbox": detection.bbox,
+                    "confidence": detection.confidence,
+                },
+                "rule_checks": context.get("relation_checks", []),
+                "adapter_assessment": adapter_assessment,
+                "evidence_status": (
+                    "matched" if context.get("linked_relation_findings")
+                    else "detection_only"
+                ),
+                "evidence_sufficiency": context.get("evidence_sufficiency"),
+            }
+
+    for detection in payload.detections:
         rule_result = None
         risk_result = None
+        additional_risk_result = None
 
         if (
             detection.hazard_type is not None
@@ -135,57 +246,11 @@ def assess(payload: AssessmentRequest):
                 rule_result = pipeline_result["rule_result"]
                 risk_result = pipeline_result["risk_assessment"]
 
-        if risk_result is None:
-            print(
-                "[위험도 평가 미실행]",
-                {
-                    "hazard": detection.hazard,
-                    "hazard_type": detection.hazard_type,
-                    "has_rule_features": detection.rule_features is not None,
-                    "has_risk_evidence": detection.risk_evidence is not None,
-                    "evidence_sufficient": (
-                        detection.risk_evidence.get("evidence_sufficient")
-                        if detection.risk_evidence is not None
-                        else None
-                    ),
-                },
-                flush=True,
+        if risk_result is None and detection.evidence_context:
+            additional_risk_result = evaluate_additional_hazard(
+                hazard=detection.hazard,
+                evidence_context=detection.evidence_context,
             )
-        else:
-            print(
-                "[위험도 평가 결과]",
-                {
-                    "hazard": detection.hazard,
-                    "violation_status": rule_result.get("violation_status"),
-                    "likelihood": risk_result.get("likelihood"),
-                    "severity": risk_result.get("severity"),
-                    "risk_level": risk_result.get("risk_level"),
-                    "review_reason": risk_result.get("review_reason"),
-                },
-                flush=True,
-            )
-        print(
-            "[위험도 평가 진단]",
-            {
-                "hazard": detection.hazard,
-                "hazard_type": detection.hazard_type,
-                "rule_features": detection.rule_features,
-                "risk_evidence": detection.risk_evidence,
-                "violation_status": (
-                    rule_result.get("violation_status")
-                    if rule_result else None
-                ),
-                "risk_level": (
-                    risk_result.get("risk_level")
-                    if risk_result else None
-                ),
-                "review_reason": (
-                    risk_result.get("review_reason")
-                    if risk_result else None
-                ),
-            },
-            flush=True,
-        )
 
         query = " ".join([
             detection.hazard,
@@ -231,6 +296,12 @@ def assess(payload: AssessmentRequest):
             )
 
         if not search_results:
+            display_info = get_display_risk_level(
+                detection.hazard_type,
+                risk_result,
+                additional_risk_result,
+            )
+
             item = RiskAssessmentItem(
                 risk_id=None,
                 hazard=detection.hazard,
@@ -259,6 +330,10 @@ def assess(payload: AssessmentRequest):
                     if risk_result is not None
                     else "미확정"
                 ),
+                display_risk_level=display_info["display_risk_level"],
+                risk_level_source=display_info["risk_level_source"],
+                display_status=display_info["display_status"],
+                additional_risk_assessment=additional_risk_result,
                 rule_result=rule_result,
                 risk_assessment=risk_result,
                 report=None,
@@ -269,8 +344,6 @@ def assess(payload: AssessmentRequest):
             assessments.append(item.model_dump())
             continue
 
-
-        # Unverified law excerpts support retrieval/audit only, never legal conclusions.
         from law_rag import search_law_articles
         law_candidates = [
             {
@@ -329,8 +402,6 @@ def assess(payload: AssessmentRequest):
             for result in search_results
         )
 
-        # Deterministic legal provenance gate: LLM output is never enough.
-        # Verified law must have an official reference and applicability date.
         verified_laws = [
             law for law in law_candidates
             if law.get("verification_status") == "verified"
@@ -381,7 +452,6 @@ def assess(payload: AssessmentRequest):
                     heading += f"({title})"
 
                 if excerpt:
-                    # 검색된 조문 내용만 표시하고 임의 생성하지 않음
                     candidates.append(
                         f"{heading}: {excerpt[:300]}"
                     )
@@ -496,7 +566,11 @@ def assess(payload: AssessmentRequest):
                     "영상 탐지 결과의 정확성, 실제 작업 상태, "
                     "위험요소별 안전조치 이행 여부"
                 )
-
+        display_info = get_display_risk_level(
+            detection.hazard_type,
+            risk_result,
+            additional_risk_result=additional_risk_result,
+        )
         item = RiskAssessmentItem(
             risk_id=None,
             hazard=detection.hazard,
@@ -525,11 +599,15 @@ def assess(payload: AssessmentRequest):
                 if risk_result is not None
                 else "미확정"
             ),
+            display_risk_level=display_info["display_risk_level"],
+            risk_level_source=display_info["risk_level_source"],
+            display_status=display_info["display_status"],
+            additional_risk_assessment=additional_risk_result,
             rule_result=rule_result,
             risk_assessment=risk_result,
             report=report,
-            action_status=None,  # BE에서 관리
-            first_detected_at=None,  # BE에서 관리
+            action_status=None,
+            first_detected_at=None,
         )
 
         assessments.append(item.model_dump())
